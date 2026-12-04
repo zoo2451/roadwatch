@@ -113,10 +113,14 @@ Run each case on the deployed page. "Pass" means the app shows exactly the expec
 - X7: Narrow phone-width window → sidebar and map both usable.
 
 ## Team workflow
-Replace the names. Each person writes and commits their own spec sections and features from their own GitHub account.
 | Person | Spec sections | Features |
 |---|---|---|
-| Name 1 (repo owner) | Purpose, Users, Platform | Repo setup, map, markers, GitHub Pages deploy |
-| Name 2 | Inputs, Screens | Report form, edit/delete, status workflow |
-| Name 3 | Calculations | Priority score, cost estimates, summary stats |
-| Name 4 | Out of scope, Validation plan | Filters, CSV export, running validation and recording results |
+| Charlie Wilson (zoo2451, repo owner) | Purpose, Users, Platform and structure, Calculations | Repo setup, map and markers, priority score, cost estimates, summary stats, GitHub Pages deploy |
+| Caleb Chandler | Inputs, Outputs, Screens, Out of scope, Validation plan | Report form, edit/delete, status workflow, filters, CSV export, running validation and recording results |
+
+**How we work together**
+- Each person writes and commits their own spec sections and features from their own GitHub account.
+- Pull before starting; push as soon as a change passes validation.
+- Only one of us edits spec.md at a time. Say so in our team chat before starting, and push when done.
+- Changes to the Calculations section need both of us to agree first.
+- Before each submission, both of us rerun the full validation plan and record the results.
