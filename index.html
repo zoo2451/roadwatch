@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RoadWatch: Infrastructure Damage Reporter</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; display: flex; height: 100vh; background: #f3f4f6; color: #1f2937; }
+  #sidebar { width: 380px; min-width: 380px; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; background: #fff; border-right: 1px solid #e5e7eb; }
+  #map { flex: 1; cursor: crosshair; }
+  h1 { font-size: 21px; color: #c2410c; }
+  h1 span { display: block; font-size: 13px; color: #6b7280; font-weight: normal; margin-top: 2px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #6b7280; margin-bottom: 8px; }
+  .card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; }
+  .stat b { display: block; font-size: 18px; color: #c2410c; }
+  .stat small { color: #6b7280; font-size: 11px; }
+  label { display: block; font-size: 12px; font-weight: 600; color: #374151; margin: 8px 0 3px; }
+  input, select, textarea { width: 100%; padding: 7px 8px; border: 1px solid #d1d5db; border-radius: 6px; font: inherit; font-size: 14px; }
+  textarea { resize: vertical; min-height: 50px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  button { background: #c2410c; color: #fff; border: none; border-radius: 7px; padding: 9px 12px; font-weight: 600; cursor: pointer; font-size: 14px; }
+  button.secondary { background: #e5e7eb; color: #1f2937; }
+  button.small { padding: 4px 8px; font-size: 12px; }
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
+  .actions button { flex: 1; }
+  .hint { font-size: 13px; color: #6b7280; line-height: 1.4; }
+  .report { border: 1px solid #e5e7eb; border-left: 5px solid; border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; font-size: 13px; cursor: pointer; }
+  .report:hover { background: #f9fafb; }
+  .report .top { display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 14px; }
+  .pill { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 10px; font-weight: 600; }
+  .meta { color: #6b7280; margin-top: 3px; }
+  .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+  #formCard { display: none; border-color: #c2410c; background: #fff7ed; }
+  #formCard.show { display: block; }
+  .estimate { margin-top: 8px; font-size: 13px; background: #fff; padding: 8px; border-radius: 6px; border: 1px dashed #fdba74; }
+  .legend { display: flex; gap: 10px; font-size: 12px; color: #6b7280; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  @media (max-width: 800px) { body { flex-direction: column-reverse; } #sidebar { width: 100%; min-width: 0; height: 55vh; } }
+</style>
+</head>
+<body>
+<div id="sidebar">
+  <h1>🚧 RoadWatch <span>Report road and infrastructure damage. Prioritize repairs.</span></h1>
+
+  <div class="card">
+    <h2>Network summary</h2>
+    <div class="stats">
+      <div class="stat"><b id="sOpen">0</b><small>open</small></div>
+      <div class="stat"><b id="sCrit">0</b><small>critical</small></div>
+      <div class="stat"><b id="sDone">0</b><small>repaired</small></div>
+      <div class="stat"><b id="sCost">$0</b><small>backlog</small></div>
+    </div>
+  </div>
+
+  <div class="card" id="formCard">
+    <h2 id="formTitle">New report</h2>
+    <form id="form">
+      <label>Damage type</label>
+      <select id="fType"></select>
+      <div class="grid2">
+        <div><label>Severity (1–5)</label><input id="fSev" type="number" min="1" max="5" value="3"></div>
+        <div><label>Traffic volume</label>
+          <select id="fTraffic"><option value="low">Low (local)</option><option value="med" selected>Medium (collector)</option><option value="high">High (arterial)</option></select></div>
+      </div>
+      <div id="dimBox">
+        <label id="dimLabel">Dimensions</label>
+        <div class="grid3">
+          <input id="fL" type="number" step="any" placeholder="Length">
+          <input id="fW" type="number" step="any" placeholder="Width">
+          <input id="fD" type="number" step="any" placeholder="Depth">
+        </div>
+      </div>
+      <label>Notes</label>
+      <textarea id="fNotes" placeholder="e.g. Eastbound lane, near crosswalk"></textarea>
+      <div class="estimate" id="estimate"></div>
+      <div class="actions">
+        <button type="submit">Save report</button>
+        <button type="button" class="secondary" id="btnCancel">Cancel</button>
+      </div>
+    </form>
+  </div>
+
+  <p class="hint" id="clickHint">👉 Click anywhere on the map to report damage at that location.</p>
+
+  <div class="card">
+    <h2>Repair queue (highest priority first)</h2>
+    <div class="filters">
+      <select id="filterStatus"><option value="open">Open only</option><option value="all">All</option><option value="repaired">Repaired</option></select>
+      <select id="filterType"><option value="all">All types</option></select>
+    </div>
+    <div class="legend" style="margin-bottom:8px">
+      <span><i style="background:#dc2626"></i>Critical ≥75</span>
+      <span><i style="background:#f59e0b"></i>High ≥50</span>
+      <span><i style="background:#3b82f6"></i>Moderate ≥25</span>
+      <span><i style="background:#9ca3af"></i>Low</span>
+    </div>
+    <div id="list"></div>
+  </div>
+
+  <button class="secondary" id="btnExport">Export queue as CSV</button>
+  <button class="secondary" id="btnReset">Reset sample data</button>
+</div>
+<div id="map"></div>
+
+<script>
+// ---------- Engineering parameters ----------
+// Unit costs are rough planning figures for a class demo, not bid prices.
+const ASPHALT_DENSITY_LB_PER_FT3 = 145;   // compacted hot-mix asphalt
+const HMA_COST_PER_TON = 160;           // $ per US ton (2,000 lb)
+const WASTE_FACTOR = 1.2;               // +20% for squaring up pothole edges
+const potholeTons = r => (r.L * r.W * r.D / 1728) * WASTE_FACTOR * ASPHALT_DENSITY_LB_PER_FT3 / 2000;
+const MOBILIZATION = 250;
+const TRAFFIC_FACTOR = { low: 0.6, med: 0.8, high: 1.0 };
+
+const TYPES = {
+  pothole:  { label: 'Pothole',              dims: 'lwd', dimLabel: 'Length × Width × Depth (in)', cost: r => MOBILIZATION + potholeTons(r) * HMA_COST_PER_TON },
+  crack:    { label: 'Pavement crack',       dims: 'len', dimLabel: 'Crack length (ft)', cost: r => MOBILIZATION + r.L * 1.40 },  // crack sealing $/ft
+  rutting:  { label: 'Rutting / depression', dims: 'area', dimLabel: 'Length × Width (ft)', cost: r => MOBILIZATION + r.L * r.W * 3.50 }, // mill & overlay $/ft²
+  sidewalk: { label: 'Sidewalk trip hazard', dims: 'area', dimLabel: 'Panel length × width (ft)', cost: r => 150 + r.L * r.W * 11 },  // concrete panel $/ft²
+  drainage: { label: 'Blocked drain / culvert', dims: 'none', cost: () => 600 },
+  signage:  { label: 'Damaged sign / signal',   dims: 'none', cost: () => 450 },
+  bridge:   { label: 'Bridge / structure defect', dims: 'none', cost: () => 5000 },
+};
+const STATUSES = ['reported', 'inspected', 'scheduled', 'repaired'];
+const STATUS_COLOR = { reported: '#fee2e2', inspected: '#fef3c7', scheduled: '#dbeafe', repaired: '#dcfce7' };
+
+// ---------- State ----------
+const STORE_KEY = 'roadwatch-v2';
+const DEFAULT_CENTER = [40.7128, -74.0060];
+let reports = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+let pending = null;   // {lat,lng} for a new report
+let editingId = null;
+let tempMarker = null;
+
+const map = L.map('map').setView(DEFAULT_CENTER, 15);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+const layer = L.layerGroup().addTo(map);
+
+function save() { localStorage.setItem(STORE_KEY, JSON.stringify(reports)); }
+
+function seed(c) {
+  const r = (a, b) => a + Math.random() * (b - a);
+  const mk = (type, sev, traffic, L, W, D, notes, daysAgo, status = 'reported') => ({
+    id: Math.random().toString(36).slice(2, 9), type, sev, traffic, L, W, D, notes, status,
+    lat: c[0] + r(-0.006, 0.006), lng: c[1] + r(-0.008, 0.008), t: Date.now() - daysAgo * 864e5,
+  });
+  return [
+    mk('pothole', 5, 'high', 36, 24, 4, 'Deep pothole in right lane, tire damage reported', 2),
+    mk('pothole', 3, 'med', 16, 14, 2, 'Near bus stop', 9),
+    mk('crack', 2, 'low', 80, 0, 0, 'Longitudinal crack along residential street', 30, 'inspected'),
+    mk('sidewalk', 4, 'med', 5, 5, 0, 'Uplifted panel from tree roots, ~1.5 in lip', 5),
+    mk('drainage', 3, 'med', 0, 0, 0, 'Storm drain clogged, ponding after rain', 12, 'scheduled'),
+    mk('rutting', 3, 'high', 65, 12, 0, 'Wheel-path rutting at intersection approach', 21),
+    mk('signage', 4, 'high', 0, 0, 0, 'Stop sign knocked over', 1),
+    mk('pothole', 2, 'low', 10, 8, 1.5, 'Small pothole in alley', 40, 'repaired'),
+  ];
+}
+
+// ---------- Engineering calcs ----------
+function priority(r) {
+  if (r.status === 'repaired') return 0;
+  const ageDays = (Date.now() - r.t) / 864e5;
+  const ageBonus = Math.min(10, ageDays / 3);                // unresolved issues climb the queue
+  const structural = r.type === 'bridge' ? 1.25 : 1;          // structures weighted up for safety
+  return Math.min(100, Math.round((r.sev / 5) * 90 * TRAFFIC_FACTOR[r.traffic] * structural + ageBonus));
+}
+function priorityColor(p) { return p >= 75 ? '#dc2626' : p >= 50 ? '#f59e0b' : p >= 25 ? '#3b82f6' : '#9ca3af'; }
+function cost(r) { return TYPES[r.type].cost({ L: +r.L || 0, W: +r.W || 0, D: +r.D || 0 }); }
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = n => '$' + Math.round(n).toLocaleString();
+
+// ---------- Form ----------
+const $ = id => document.getElementById(id);
+Object.entries(TYPES).forEach(([k, v]) => {
+  $('fType').add(new Option(v.label, k));
+  $('filterType').add(new Option(v.label, k));
+});
+
+function updateDimFields() {
+  const t = TYPES[$('fType').value];
+  $('dimBox').style.display = t.dims === 'none' ? 'none' : 'block';
+  $('dimLabel').textContent = t.dimLabel || '';
+  $('fW').style.display = t.dims === 'len' ? 'none' : '';
+  $('fD').style.display = t.dims === 'lwd' ? '' : 'none';
+  updateEstimate();
+}
+
+function formData() {
+  return { type: $('fType').value, sev: Math.max(1, Math.min(5, +$('fSev').value || 1)), traffic: $('fTraffic').value,
+           L: Math.max(0, +$('fL').value || 0), W: Math.max(0, +$('fW').value || 0), D: Math.max(0, +$('fD').value || 0), notes: $('fNotes').value.trim() };
+}
+
+function updateEstimate() {
+  const d = formData();
+  const fake = { ...d, t: Date.now(), status: 'reported' };
+  let extra = '';
+  if (d.type === 'pothole' && d.L && d.W && d.D) {
+    const tons = potholeTons(d);
+    extra = `<br>Hot-mix asphalt needed: <b>${tons.toFixed(3)} tons (${Math.round(tons * 2000)} lb)</b>`;
+  }
+  $('estimate').innerHTML = `Priority score: <b style="color:${priorityColor(priority(fake))}">${priority(fake)}/100</b><br>Est. repair cost: <b>${money(cost(fake))}</b>${extra}`;
+}
+
+function openForm(lat, lng, existing) {
+  pending = { lat, lng };
+  editingId = existing ? existing.id : null;
+  $('formTitle').textContent = existing ? 'Edit report' : 'New report';
+  const r = existing || { type: 'pothole', sev: 3, traffic: 'med', L: '', W: '', D: '', notes: '' };
+  $('fType').value = r.type; $('fSev').value = r.sev; $('fTraffic').value = r.traffic;
+  $('fL').value = r.L || ''; $('fW').value = r.W || ''; $('fD').value = r.D || ''; $('fNotes').value = r.notes;
+  $('formCard').classList.add('show'); $('clickHint').style.display = 'none';
+  updateDimFields();
+  if (tempMarker) map.removeLayer(tempMarker);
+  if (!existing) tempMarker = L.marker([lat, lng]).addTo(map);
+  $('sidebar').scrollTop = 0;
+}
+
+function closeForm() {
+  $('formCard').classList.remove('show'); $('clickHint').style.display = '';
+  if (tempMarker) { map.removeLayer(tempMarker); tempMarker = null; }
+  pending = null; editingId = null;
+}
+
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const d = formData();
+  if (editingId) Object.assign(reports.find(r => r.id === editingId), d);
+  else reports.push({ id: Math.random().toString(36).slice(2, 9), ...d, ...pending, t: Date.now(), status: 'reported' });
+  save(); closeForm(); render();
+};
+$('btnCancel').onclick = closeForm;
+['fType'].forEach(id => $(id).onchange = updateDimFields);
+['fSev', 'fTraffic', 'fL', 'fW', 'fD'].forEach(id => $(id).oninput = updateEstimate);
+$('fTraffic').onchange = updateEstimate;
+
+// ---------- Report actions ----------
+function advance(id) {
+  const r = reports.find(x => x.id === id);
+  const i = STATUSES.indexOf(r.status);
+  r.status = STATUSES[Math.min(i + 1, STATUSES.length - 1)];
+  save(); render(); map.closePopup();
+}
+function editReport(id) { const r = reports.find(x => x.id === id); openForm(r.lat, r.lng, r); map.closePopup(); }
+function deleteReport(id) { if (!confirm('Delete this report?')) return; reports = reports.filter(x => x.id !== id); save(); render(); map.closePopup(); }
+function focusReport(id) {
+  const r = reports.find(x => x.id === id);
+  map.setView([r.lat, r.lng], 17);
+  layer.eachLayer(l => { if (l.reportId === id) l.openPopup(); });
+}
+
+function popupHtml(r) {
+  const p = priority(r);
+  const next = r.status === 'repaired' ? '' : `<button class="small" onclick="advance('${r.id}')">Mark ${STATUSES[STATUSES.indexOf(r.status) + 1]}</button>`;
+  return `<b>${TYPES[r.type].label}</b><br>
+    Priority <b style="color:${priorityColor(p)}">${p}</b> · Severity ${r.sev}/5 · ${r.traffic} traffic<br>
+    Est. cost ${money(cost(r))}<br>
+    Status: <b>${r.status}</b><br>
+    <i>${esc(r.notes)}</i><br>
+    <span style="color:#6b7280">Reported ${new Date(r.t).toLocaleDateString()}</span>
+    <div style="display:flex;gap:4px;margin-top:6px">${next}
+      <button class="small secondary" onclick="editReport('${r.id}')">Edit</button>
+      <button class="small secondary" onclick="deleteReport('${r.id}')">Delete</button></div>`;
+}
+
+// ---------- Render ----------
+function render() {
+  layer.clearLayers();
+  const fs = $('filterStatus').value, ft = $('filterType').value;
+  const visible = reports.filter(r =>
+    (fs === 'all' || (fs === 'open' ? r.status !== 'repaired' : r.status === 'repaired')) &&
+    (ft === 'all' || r.type === ft)
+  ).sort((a, b) => priority(b) - priority(a) || a.t - b.t);
+
+  visible.forEach(r => {
+    const p = priority(r);
+    const m = L.circleMarker([r.lat, r.lng], {
+      radius: 7 + r.sev * 1.5, color: '#fff', weight: 2, fillColor: r.status === 'repaired' ? '#22c55e' : priorityColor(p), fillOpacity: .9
+    }).bindPopup(popupHtml(r));
+    m.reportId = r.id;
+    m.addTo(layer);
+  });
+
+  $('list').innerHTML = visible.length === 0 ? '<p class="hint">No reports match these filters.</p>' : visible.map(r => {
+    const p = priority(r);
+    return `<div class="report" style="border-left-color:${r.status === 'repaired' ? '#22c55e' : priorityColor(p)}" onclick="focusReport('${r.id}')">
+      <div class="top"><span>${TYPES[r.type].label}</span><span style="color:${priorityColor(p)}">${r.status === 'repaired' ? '✓' : p}</span></div>
+      <div class="meta">${r.notes ? esc(r.notes) : 'No notes'}</div>
+      <div class="meta"><span class="pill" style="background:${STATUS_COLOR[r.status]}">${r.status}</span> · ${money(cost(r))} · ${Math.floor((Date.now() - r.t) / 864e5)}d old</div>
+    </div>`;
+  }).join('');
+
+  const open = reports.filter(r => r.status !== 'repaired');
+  $('sOpen').textContent = open.length;
+  $('sCrit').textContent = open.filter(r => priority(r) >= 75).length;
+  $('sDone').textContent = reports.length - open.length;
+  const backlog = open.reduce((s, r) => s + cost(r), 0);
+  $('sCost').textContent = backlog >= 1000 ? '$' + (backlog / 1000).toFixed(1) + 'k' : money(backlog);
+}
+
+$('filterStatus').onchange = render;
+$('filterType').onchange = render;
+map.on('click', e => reports && openForm(e.latlng.lat, e.latlng.lng));
+
+$('btnExport').onclick = () => {
+  const rows = [['id', 'type', 'severity', 'traffic', 'priority', 'est_cost_usd', 'status', 'lat', 'lng', 'reported', 'notes']];
+  reports.slice().sort((a, b) => priority(b) - priority(a)).forEach(r => rows.push([
+    r.id, TYPES[r.type].label, r.sev, r.traffic, priority(r), Math.round(cost(r)), r.status,
+    r.lat.toFixed(6), r.lng.toFixed(6), new Date(r.t).toISOString().slice(0, 10), `"${(r.notes || '').replace(/"/g, '""')}"`]));
+  const blob = new Blob([rows.map(r => r.join(',')).join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'roadwatch-repair-queue.csv'; a.click();
+};
+
+$('btnReset').onclick = () => {
+  if (!confirm('Replace all reports with fresh sample data?')) return;
+  reports = seed(map.getCenter() ? [map.getCenter().lat, map.getCenter().lng] : DEFAULT_CENTER);
+  save(); render();
+};
+
+// ---------- Init ----------
+function start(c) { if (!reports) { reports = seed(c); save(); } map.setView(c, 15); render(); }
+if (reports && reports.length) { map.setView([reports[0].lat, reports[0].lng], 15); render(); }
+else if (navigator.geolocation) navigator.geolocation.getCurrentPosition(p => start([p.coords.latitude, p.coords.longitude]), () => start(DEFAULT_CENTER), { timeout: 5000 });
+else start(DEFAULT_CENTER);
+</script>
+</body>
+</html>
